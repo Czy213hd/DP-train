@@ -1,0 +1,93 @@
+name: umi_throw_ball_dit
+
+# ── Timing ────────────────────────────────────────────────────────────
+# Demonstrations resampled at 30 Hz; no temporal downsampling for throwing
+camera_obs_latency:  0.125   # wrist-camera observation latency (seconds)
+robot_obs_latency:   0.0001  # robot-state observation latency (seconds)
+gripper_obs_latency: 0.02    # gripper-state observation latency (seconds)
+dataset_frequeny:    30      # NPZ sampling frequency (field spelling kept for compatibility)
+
+obs_down_sample_steps: 1     # 30 Hz / 1 = 30 Hz policy timestep
+low_dim_obs_horizon:  4      # To = 4; about 0.13 s of robot-state history
+img_obs_horizon:      4      # To = 4; about 0.13 s of image history
+action_horizon:      32      # Tp = 32; about 1.07 s of future actions
+ignore_proprioception: False # use robot pose and gripper state
+
+# ── Shape meta ────────────────────────────────────────────────────────
+shape_meta: &shape_meta
+  obs:
+    # Single wrist RGB camera only (no head / look-at-point cameras)
+    camera0_rgb:
+      shape: [3, 224, 224]
+      horizon: ${task.img_obs_horizon}
+      latency_steps: 0
+      down_sample_steps: ${task.obs_down_sample_steps}
+      type: rgb
+      ignore_by_policy: False
+
+    robot0_eef_pos:
+      shape: [3]
+      horizon: ${task.low_dim_obs_horizon}
+      latency_steps: ${eval:'(${task.camera_obs_latency} - ${task.robot_obs_latency}) * ${task.dataset_frequeny}'}
+      down_sample_steps: ${task.obs_down_sample_steps}
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+
+    robot0_eef_rot_axis_angle:
+      raw_shape: [3]
+      shape: [6]               # 6D rotation representation
+      horizon: ${task.low_dim_obs_horizon}
+      latency_steps: ${eval:'(${task.camera_obs_latency} - ${task.robot_obs_latency}) * ${task.dataset_frequeny}'}
+      down_sample_steps: ${task.obs_down_sample_steps}
+      type: low_dim
+      rotation_rep: rotation_6d
+      ignore_by_policy: ${task.ignore_proprioception}
+
+    robot0_eef_rot_axis_angle_wrt_start:
+      raw_shape: [3]
+      shape: [6]
+      horizon: ${task.low_dim_obs_horizon}
+      latency_steps: ${eval:'(${task.camera_obs_latency} - ${task.robot_obs_latency}) * ${task.dataset_frequeny}'}
+      down_sample_steps: ${task.obs_down_sample_steps}
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+
+    robot0_gripper_width:
+      shape: [1]
+      horizon: ${task.low_dim_obs_horizon}
+      latency_steps: ${eval:'(${task.camera_obs_latency} - ${task.gripper_obs_latency}) * ${task.dataset_frequeny}'}
+      down_sample_steps: ${task.obs_down_sample_steps}
+      type: low_dim
+      ignore_by_policy: ${task.ignore_proprioception}
+
+  # action: [pos(3) + rot_6d(6) + gripper(1)] = 10-D
+  action:
+    shape: [10]
+    horizon: ${task.action_horizon}
+    latency_steps: 0
+    down_sample_steps: ${task.obs_down_sample_steps}
+    rotation_rep: rotation_6d
+
+# ── Misc ──────────────────────────────────────────────────────────────
+task_name: &task_name umi_throw_ball_dit
+dataset_path: data/umi-throw-ball/dataset.npz
+
+pose_repr: &pose_repr
+  obs_pose_repr: relative
+  action_pose_repr: relative
+
+env_runner:
+  _target_: diffusion_policy.env_runner.real_pusht_image_runner.RealPushTImageRunner
+
+dataset:
+  _target_: diffusion_policy.dataset.umi_dataset.UmiDataset
+  shape_meta: *shape_meta
+  dataset_path: ${task.dataset_path}
+  cache_dir: null
+  pose_repr: *pose_repr
+  action_padding: False
+  temporally_independent_normalization: False
+  repeat_frame_prob: 0.0
+  max_duration: null
+  seed: 42
+  val_ratio: 0.05
